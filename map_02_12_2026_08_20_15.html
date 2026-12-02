@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Карта — 02.12.2026</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+html,body { margin:0; padding:0; width:100%; height:100%; font-family:Arial,sans-serif; }
+#map { width:100%; height:100vh; }
+.info-panel { position:absolute; top:15px; left:15px; background:rgba(255,255,255,.95); padding:10px 14px; border-radius:8px; box-shadow:0 3px 14px rgba(0,0,0,.3); z-index:1000; }
+.top-buttons-container { position:absolute; top:15px; right:15px; z-index:1001; }
+.icon-btn { width:40px; height:40px; background:rgba(255,255,255,.95); border:0; border-radius:8px; box-shadow:0 3px 14px rgba(0,0,0,.3); cursor:pointer; font-size:18px; }
+.control-panel { position:absolute; top:65px; right:15px; width:300px; max-height:calc(100vh - 80px); background:rgba(255,255,255,.97); padding:12px; border-radius:8px; box-shadow:0 3px 14px rgba(0,0,0,.3); z-index:1000; display:none; flex-direction:column; box-sizing:border-box; }
+.control-panel.active { display:flex; }
+.control-panel h4 { margin:0 0 8px; color:#b30000; font-size:14px; }
+.points-list { overflow-y:auto; flex-grow:1; max-height:250px; border:1px solid #ddd; padding:6px; border-radius:4px; background:#fafafa; margin-bottom:8px; }
+.point-item { display:flex; align-items:center; font-size:12px; margin-bottom:5px; cursor:pointer; }
+.point-item input { margin-right:6px; }
+.point-item span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.panel-btns { display:flex; gap:6px; margin-bottom:6px; }
+.panel-btns button { flex:1; padding:5px; font-size:11px; font-weight:bold; border:0; border-radius:4px; cursor:pointer; }
+.delete-selected-btn { background:#ff4d4d; color:white; border:0; padding:8px; border-radius:4px; cursor:pointer; font-weight:bold; width:100%; font-size:12px; }
+.popup-content { font-size:13px; line-height:1.4; }
+.popup-content b { color:#b30000; }
+.popup-zoom-btn { background:#007bff; color:white; border:0; padding:4px 8px; border-radius:4px; cursor:pointer; font-size:11px; margin-top:6px; width:100%; }
+</style>
+</head>
+<body>
+<div class="info-panel">
+<h3 style="margin:0 0 5px;color:#b30000;">Загроза обстрілів</h3>
+<p style="margin:0;font-size:12px;">Дата: <b>02.12.2026</b></p>
+</div>
+<div class="top-buttons-container">
+<button class="icon-btn" id="lockBtn" onclick="togglePanel()" title="Керування">🔒</button>
+</div>
+<div class="control-panel" id="controlPanel">
+<h4>Керування точками</h4>
+<div class="points-list" id="pointsListContainer"></div>
+<div class="panel-btns"><button onclick="toggleSelectAll()">Вибрати все</button></div>
+<button class="delete-selected-btn" onclick="deleteSelectedPoints()">🗑️ Видалити вибрані</button>
+</div>
+<div id="map"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script>
+const encodedConfig = "eyJyZXBvIjogIm1ncnNjb252ZXJ0LWFpL21hcHMiLCAidG9rZW4iOiAiZ2hwX2NncmJlNGdIRGFydUs4M09iTjgzdDNONXJLQ0VDRDJGZDN4TyIsICJwYXNzIjogIjFxYXp6eGN2IiwgImZpbGVOYW1lIjogIm1hcF8wMl8xMl8yMDI2XzA4XzIwXzE1Lmh0bWwifQ==";
+let isAuthenticated = false;
+var map = L.map('map', {zoomControl:false}).setView([47.379099676052434,33.96937353281026],10);
+L.control.zoom({position:'bottomright'}).addTo(map);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
+setTimeout(function(){map.invalidateSize();},200);
+
+var custom3DPin = L.divIcon({
+    className: 'custom-3d-pin',
+    html: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="40" height="40" style="filter: drop-shadow(0px 4px 6px rgba(0,0,0,0.3));">
+        <defs>
+            <radialGradient id="pinGrad" cx="35%" cy="30%" r="70%">
+                <stop offset="0%" stop-color="#ff4d4d"/>
+                <stop offset="60%" stop-color="#e60000"/>
+                <stop offset="100%" stop-color="#990000"/>
+            </radialGradient>
+        </defs>
+        <path fill="url(#pinGrad)" d="M256 0C150.13 0 64 86.13 64 192c0 110.5 168.3 282.8 175.3 289.9 3.7 3.7 8.7 5.6 13.7 5.6s10-1.9 13.7-5.6C283.7 474.8 448 302.5 448 192 448 86.13 361.87 0 256 0zm0 320c-70.69 0-128-57.31-128-128s57.31-128 128-128 128 57.31 128 128-57.31 128-128 128z"/>
+        <circle cx="256" cy="192" r="68" fill="#ffffff" opacity="0.15"/>
+    </svg>`,
+    iconSize: [40, 40],
+    iconAnchor: [20, 40],
+    popupAnchor: [0, -38]
+});
+
+var rawData = [[47.379099676052434,33.96937353281026,"склад в районі ЗОЛОТА БАЛКА (","36T WT 73174 47749"],[47.37060836524257,33.96794635020505,"склад в районі ЗОЛОТА БАЛКА (","36T WT 73078 46804"],[47.36805209306603,33.96269435299096,"склад в районі ЗОЛОТА БАЛКА (","36T WT 72685 46515"],[47.40234448651141,33.954081311603225,"склад в районі ЗОЛОТА БАЛКА (","36T WT 71988 50318"],[46.57459704956797,32.14190517770551,"склад в районі ЗОЛОТА БАЛКА (","36T VS 34247 58250"],[46.98506352697469,33.471170990355006,"станції РЕБ в районах КОСТИРКА (","36T WT 35831 03612"],[46.60888553438903,32.315512605391106,"станції РЕБ в районах КОСТИРКА (","36T VS 47583 61930"],[46.62009691004537,32.08370395550422,"станції РЕБ в районах КОСТИРКА (","36T VS 29846 63356"],[47.43628519167698,33.938886458599725,"станції РЕБ в районах КОСТИРКА (","36T WT 70796 54076"],[47.07885736977567,33.28242624707,"станції РЕБ в районах КОСТИРКА (","36T WT 21440 13966"],[47.14080219481661,33.61062559104873,"станції РЕБ в районах КОСТИРКА (","36T WT 46301 20992"],[46.94707237101831,33.28173234074972,"станції РЕБ в районах КОСТИРКА (","36T WS 21440 99321"],[46.677442195695654,32.71458599841442,"ПТД о/с СОУ в районах АНТОНІВКА (","36T VS 78171 69360"],[46.84970375692339,33.43900416486331,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WS 33469 88556"],[46.61792467123021,32.44402046125637,"ПТД о/с СОУ в районах АНТОНІВКА (","36T VS 57431 62857"],[46.61698688087562,32.44549283180032,"ПТД о/с СОУ в районах АНТОНІВКА (","36T VS 57543 62752"],[46.58773103334963,32.470449181186375,"ПТД о/с СОУ в районах АНТОНІВКА (","36T VS 59432 59488"],[46.58346686674071,32.468846100237315,"ПТД о/с СОУ в районах АНТОНІВКА (","36T VS 59306 59015"],[46.59137431516544,32.464330389923724,"ПТД о/с СОУ в районах АНТОНІВКА (","36T VS 58966 59896"],[46.871474487740585,33.581818536674966,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WS 44339 91046"],[47.40400365972972,33.96012852209189,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WT 72442 50508"],[47.37245272164358,33.96584750227569,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WT 72917 47007"],[47.37929219429055,33.9689531365495,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WT 73142 47770"],[47.368709058276494,33.96909040426976,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WT 73167 46594"],[47.38159405042153,33.969154294604024,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WT 73154 48026"],[47.36537881360228,33.965996487218895,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WT 72938 46221"],[47.377761395051756,33.95838025481483,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WT 72346 47590"],[47.377683856418564,33.964406352580106,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WT 72801 47587"],[47.39461500799944,33.96376113892384,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WT 72729 49468"],[46.745792761265946,33.02827765240351,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WS 02160 76916"],[46.747730105289435,33.014898667271915,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WS 01138 77131"],[46.75086858829285,33.027036497184675,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WS 02065 77480"],[46.750445720042016,33.026643506759804,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WS 02035 77433"],[46.781147768796835,32.82029318181201,"ПТД о/с СОУ в районах АНТОНІВКА (","36T VS 86282 80860"],[46.56475900835435,32.36344489723299,"ПТД о/с СОУ в районах АНТОНІВКА (","36T VS 51214 56996"],[46.788945845271314,33.15812762458871,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WS 12069 81723"],[46.78904279818524,33.159595331550314,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WS 12181 81734"],[46.7884884158998,33.150317578445126,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WS 11473 81671"],[46.79467683258157,33.16550849832497,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WS 12631 82361"],[46.788276101745616,33.15432613973652,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WS 11779 81648"],[46.79130624492921,33.162668016659914,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WS 12415 81986"],[46.793134407917094,33.155217926939336,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WS 11846 82188"],[46.78986520077706,33.16350221533741,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WS 12479 81826"],[46.78932527592025,33.163487478303324,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WS 12478 81766"],[46.71015829182824,32.848604819200446,"ПТД о/с СОУ в районах АНТОНІВКА (","36T VS 88428 72967"],[46.71457798017949,32.84941674905977,"ПТД о/с СОУ в районах АНТОНІВКА (","36T VS 88491 73458"],[47.31475923992527,33.96326081998187,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WT 72801 40593"],[47.261360813525016,33.876043032980235,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WT 66276 34581"],[47.004052525243594,33.48799151508604,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WT 37097 05730"],[47.004037777093984,33.487228420252194,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WT 37039 05728"],[46.74774873523348,32.991202189936935,"ПТД о/с СОУ в районах АНТОНІВКА (","36T VS 99328 77133"],[47.43553568499962,33.918105201255706,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WT 69230 53974"],[47.43095768419047,33.86698551105083,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WT 65381 53421"],[46.746487570605105,32.919067270224595,"ПТД о/с СОУ в районах АНТОНІВКА (","36T VS 93818 76996"],[46.745218388645306,32.90684183238795,"ПТД о/с СОУ в районах АНТОНІВКА (","36T VS 92884 76856"],[46.624224993495496,32.47269281005748,"ПТД о/с СОУ в районах АНТОНІВКА (","36T VS 59631 63542"],[46.63171235086091,32.38271358889842,"ПТД о/с СОУ в районах АНТОНІВКА (","36T VS 52749 64424"],[46.638284387646955,32.36833202431074,"ПТД о/с СОУ в районах АНТОНІВКА (","36T VS 51654 65163"],[46.700128525479585,32.820509851028724,"ПТД о/с СОУ в районах АНТОНІВКА (","36T VS 86278 71857"],[46.700717141980235,32.82286241024036,"ПТД о/с СОУ в районах АНТОНІВКА (","36T VS 86458 71922"],[46.75177162663611,32.95443652199812,"ПТД о/с СОУ в районах АНТОНІВКА (","36T VS 96520 77581"],[46.648478944315734,32.31787520037872,"ПТД о/с СОУ в районах АНТОНІВКА (","36T VS 47802 66328"],[46.636765974784375,32.2977451498968,"ПТД о/с СОУ в районах АНТОНІВКА (","36T VS 46250 65040"],[46.76375712698019,33.080670479482464,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WS 06160 78915"],[46.627560399934666,32.6033557049176,"ПТД о/с СОУ в районах АНТОНІВКА (","36T VS 69636 63854"],[46.682635806384226,32.6471897904483,"ПТД о/с СОУ в районах АНТОНІВКА (","36T VS 73019 69958"],[46.61024736191912,32.59614304930776,"ПТД о/с СОУ в районах АНТОНІВКА (","36T VS 69074 61933"],[46.626561973427826,32.60610617534237,"ПТД о/с СОУ в районах АНТОНІВКА (","36T VS 69846 63742"],[46.659922593542504,32.64460576757752,"ПТД о/с СОУ в районах АНТОНІВКА (","36T VS 72810 67435"],[46.60403616605862,32.5856258239484,"ПТД о/с СОУ в районах АНТОНІВКА (","36T VS 68265 61247"],[47.35765277002673,33.848463111591336,"ПТД о/с СОУ в районах АНТОНІВКА (","36T WT 64073 45259"],[46.75589573149429,32.90128469143315,"ПОНЯТІВКА (","36T VS 92461 78043"],[47.255400062731134,33.88822302914619,"НОВООЛЕКСАНДРІВКА (","36T WT 67205 33929"],[47.43302154020555,33.93304654898556,"ОСОКОРІВКА (","36T WT 70360 53708"]];
+var markersList = [];
+function renderMarkers() {
+    markersList.forEach(function(mObj){map.removeLayer(mObj.marker);});
+    markersList=[];
+    let listContainer=document.getElementById('pointsListContainer');
+    listContainer.innerHTML='';
+    rawData.forEach(function(item,index){
+        var marker=L.marker([item[0],item[1]],{icon:custom3DPin}).addTo(map);
+        var popupContent='<div class="popup-content"><b>'+escapeHtml(item[2])+'</b><br>Координати: '+escapeHtml(item[3])+'<br><button class="popup-zoom-btn" onclick="selectPointOnly('+index+')">Вибрати</button></div>';
+        marker.bindPopup(popupContent);
+        markersList.push({index:index,marker:marker});
+        let div=document.createElement('div');
+        div.className='point-item';
+        div.innerHTML='<input type="checkbox" data-index="'+index+'"><span title="'+escapeHtml(item[2])+'">'+(index+1)+'. '+escapeHtml(item[2])+' ('+escapeHtml(item[3])+')</span>';
+        div.querySelector('span').onclick=function(){marker.openPopup();};
+        listContainer.appendChild(div);
+    });
+}
+function escapeHtml(value) {
+    return String(value).replace(/[&<>'"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c];});
+}
+function selectPointOnly(index) {
+    let checkbox=document.querySelector('.points-list input[type="checkbox"][data-index="'+index+'"]');
+    if(checkbox) checkbox.checked=true;
+    map.closePopup();
+}
+function togglePanel() {
+    let panel=document.getElementById('controlPanel');
+    let lockBtn=document.getElementById('lockBtn');
+    if(!isAuthenticated) {
+        let decoded=JSON.parse(atob(encodedConfig));
+        let inputPass=prompt('Введіть пароль адміністратора для керування точками:');
+        if(inputPass===null) return;
+        if(inputPass!==decoded.pass) {alert('Невірний пароль!');return;}
+        isAuthenticated=true;
+        lockBtn.innerHTML='🔓';
+    }
+    panel.classList.toggle('active');
+}
+function toggleSelectAll() {
+    let checkboxes=document.querySelectorAll('.points-list input[type="checkbox"]');
+    let allChecked=Array.from(checkboxes).every(function(cb){return cb.checked;});
+    checkboxes.forEach(function(cb){cb.checked=!allChecked;});
+}
+async function deleteSelectedPoints() {
+    let checkboxes=document.querySelectorAll('.points-list input[type="checkbox"]:checked');
+    if(checkboxes.length===0) {alert('Виберіть хоча б одну точку для видалення!');return;}
+    if(!confirm('Видалити вибрані точки ('+checkboxes.length+' шт.) назавжди для всіх користувачів?')) return;
+    let decoded=JSON.parse(atob(encodedConfig));
+    let indicesToRemove=Array.from(checkboxes).map(function(cb){return parseInt(cb.getAttribute('data-index'));}).sort(function(a,b){return b-a;});
+    indicesToRemove.forEach(function(index){rawData.splice(index,1);});
+    renderMarkers();
+    let apiUrl='https://api.github.com/repos/'+decoded.repo+'/contents/'+decoded.fileName;
+    let delBtn=document.querySelector('.delete-selected-btn');
+    try {
+        delBtn.innerText='⏳ Збереження на GitHub...';
+        delBtn.disabled=true;
+        let getRes=await fetch(apiUrl,{headers:{'Authorization':'Bearer '+decoded.token,'Accept':'application/vnd.github+json'}});
+        let fileData=await getRes.json();
+        if(!getRes.ok) throw new Error(fileData.message || 'Не вдалося отримати файл з GitHub');
+        let sha=fileData.sha;
+        let currentHtml=new TextDecoder().decode(Uint8Array.from(atob(fileData.content.replace(/\n/g,'')),function(c){return c.charCodeAt(0);}));
+        let oldRawDataMatch=currentHtml.match(/var rawData = ([\s\S]*?);\n/);
+        if(!oldRawDataMatch) throw new Error('Не знайдено rawData у HTML.');
+        let newRawDataStr='var rawData = '+JSON.stringify(rawData)+';\n';
+        let updatedHtml=currentHtml.replace(oldRawDataMatch[0],newRawDataStr);
+        let encodedContent=btoa(unescape(encodeURIComponent(updatedHtml)));
+        let putRes=await fetch(apiUrl,{method:'PUT',headers:{'Authorization':'Bearer '+decoded.token,'Accept':'application/vnd.github+json','Content-Type':'application/json'},body:JSON.stringify({message:'Delete markers and update map',content:encodedContent,sha:sha})});
+        let putJson=await putRes.json();
+        if(!putRes.ok) throw new Error(putJson.message || putRes.statusText);
+        for(let sec=60;sec>0;sec--){delBtn.innerText='⏳ Публікація ('+sec+'с)';await new Promise(function(r){setTimeout(r,1000);});}
+        location.reload();
+    } catch(err) {
+        alert('Помилка збереження: '+err.message);
+        delBtn.innerText='🗑️ Видалити вибрані';
+        delBtn.disabled=false;
+    }
+}
+renderMarkers();
+</script>
+</body>
+</html>
