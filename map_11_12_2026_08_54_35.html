@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Карта — 11.12.2026</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+html,body { margin:0; padding:0; width:100%; height:100%; font-family:Arial,sans-serif; }
+#map { width:100%; height:100vh; }
+.info-panel { position:absolute; top:15px; left:15px; background:rgba(255,255,255,.95); padding:10px 14px; border-radius:8px; box-shadow:0 3px 14px rgba(0,0,0,.3); z-index:1000; }
+.top-buttons-container { position:absolute; top:15px; right:15px; z-index:1001; }
+.icon-btn { width:40px; height:40px; background:rgba(255,255,255,.95); border:0; border-radius:8px; box-shadow:0 3px 14px rgba(0,0,0,.3); cursor:pointer; font-size:18px; }
+.control-panel { position:absolute; top:65px; right:15px; width:300px; max-height:calc(100vh - 80px); background:rgba(255,255,255,.97); padding:12px; border-radius:8px; box-shadow:0 3px 14px rgba(0,0,0,.3); z-index:1000; display:none; flex-direction:column; box-sizing:border-box; }
+.control-panel.active { display:flex; }
+.control-panel h4 { margin:0 0 8px; color:#b30000; font-size:14px; }
+.points-list { overflow-y:auto; flex-grow:1; max-height:250px; border:1px solid #ddd; padding:6px; border-radius:4px; background:#fafafa; margin-bottom:8px; }
+.point-item { display:flex; align-items:center; font-size:12px; margin-bottom:5px; cursor:pointer; }
+.point-item input { margin-right:6px; }
+.point-item span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.panel-btns { display:flex; gap:6px; margin-bottom:6px; }
+.panel-btns button { flex:1; padding:5px; font-size:11px; font-weight:bold; border:0; border-radius:4px; cursor:pointer; }
+.delete-selected-btn { background:#ff4d4d; color:white; border:0; padding:8px; border-radius:4px; cursor:pointer; font-weight:bold; width:100%; font-size:12px; }
+.popup-content { font-size:13px; line-height:1.4; }
+.popup-content b { color:#b30000; }
+.popup-zoom-btn { background:#007bff; color:white; border:0; padding:4px 8px; border-radius:4px; cursor:pointer; font-size:11px; margin-top:6px; width:100%; }
+</style>
+</head>
+<body>
+<div class="info-panel">
+<h3 style="margin:0 0 5px;color:#b30000;">Загроза обстрілів</h3>
+<p style="margin:0;font-size:12px;">Дата: <b>11.12.2026</b></p>
+</div>
+<div class="top-buttons-container">
+<button class="icon-btn" id="lockBtn" onclick="togglePanel()" title="Керування">🔒</button>
+</div>
+<div class="control-panel" id="controlPanel">
+<h4>Керування точками</h4>
+<div class="points-list" id="pointsListContainer"></div>
+<div class="panel-btns"><button onclick="toggleSelectAll()">Вибрати все</button></div>
+<button class="delete-selected-btn" onclick="deleteSelectedPoints()">🗑️ Видалити вибрані</button>
+</div>
+<div id="map"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script>
+const encodedConfig = "eyJyZXBvIjogIm1ncnNjb252ZXJ0LWFpL21hcHMiLCAidG9rZW4iOiAiZ2hwX2NncmJlNGdIRGFydUs4M09iTjgzdDNONXJLQ0VDRDJGZDN4TyIsICJwYXNzIjogIjFxYXp6eGN2IiwgImZpbGVOYW1lIjogIm1hcF8xMV8xMl8yMDI2XzA4XzU0XzM1Lmh0bWwifQ==";
+let isAuthenticated = false;
+var map = L.map('map', {zoomControl:false}).setView([46.61986816506548,32.114075132927645],10);
+L.control.zoom({position:'bottomright'}).addTo(map);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
+setTimeout(function(){map.invalidateSize();},200);
+
+var custom3DPin = L.divIcon({
+    className: 'custom-3d-pin',
+    html: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="40" height="40" style="filter: drop-shadow(0px 4px 6px rgba(0,0,0,0.3));">
+        <defs>
+            <radialGradient id="pinGrad" cx="35%" cy="30%" r="70%">
+                <stop offset="0%" stop-color="#ff4d4d"/>
+                <stop offset="60%" stop-color="#e60000"/>
+                <stop offset="100%" stop-color="#990000"/>
+            </radialGradient>
+        </defs>
+        <path fill="url(#pinGrad)" d="M256 0C150.13 0 64 86.13 64 192c0 110.5 168.3 282.8 175.3 289.9 3.7 3.7 8.7 5.6 13.7 5.6s10-1.9 13.7-5.6C283.7 474.8 448 302.5 448 192 448 86.13 361.87 0 256 0zm0 320c-70.69 0-128-57.31-128-128s57.31-128 128-128 128 57.31 128 128-57.31 128-128 128z"/>
+        <circle cx="256" cy="192" r="68" fill="#ffffff" opacity="0.15"/>
+    </svg>`,
+    iconSize: [40, 40],
+    iconAnchor: [20, 40],
+    popupAnchor: [0, -38]
+});
+
+var rawData = [[46.61986816506548,32.114075132927645,"ангар/склад в районі ОЛЕКСАНДРІВКА (","36T VS 32171 63304"],[46.63672925837971,32.29762803779959,"ангар/склад в районі ОЛЕКСАНДРІВКА (","36T VS 46241 65036"],[47.12665673440051,33.43981413475695,"станція РЕБ Анклав в районі КУЧЕРСЬКЕ (","36T WT 33358 19333"],[47.238220293083735,33.63539408850772,"станції РЕБ в районі НОВОГРИГОРІВКА (","36T WT 48091 31833"],[47.022625312140505,33.47747557694316,"станції РЕБ в районі НОВОГРИГОРІВКА (","36T WT 36285 07789"],[47.16438396225303,33.55282880079265,"станції РЕБ в районі НОВОГРИГОРІВКА (","36T WT 41900 23580"],[46.961040672551576,33.29167674728261,"станції РЕБ в районі НОВОГРИГОРІВКА (","36T WT 22191 00876"],[47.37918400782365,33.968977649547114,"ПУ БПЛА в районі ЗОЛОТА БАЛКА (","36T WT 73144 47758"],[46.70710307182874,32.83873633664845,"ПУ БПЛА в районі ЗОЛОТА БАЛКА (","36T VS 87673 72629"],[47.51485522252671,33.92913051288655,"ПУ БПЛА в районі ЗОЛОТА БАЛКА (","36T WT 69956 62799"],[47.48842984272406,33.93110695819249,"ПУ БПЛА в районі ЗОЛОТА БАЛКА (","36T WT 70140 59864"],[47.467877725531,33.90531878517444,"ПУ БПЛА в районі ЗОЛОТА БАЛКА (","36T WT 68224 57557"],[46.64270347075012,32.57986883460456,"ПУ БПЛА в районі ЗОЛОТА БАЛКА (","36T VS 67847 65546"],[46.63752501444792,32.617249797978126,"ПУ БПЛА в районі ЗОЛОТА БАЛКА (","36T VS 70705 64956"],[46.702012419907476,32.550042268620736,"ПУ БПЛА в районі ЗОЛОТА БАЛКА (","36T VS 65602 72149"],[46.680866057576104,32.685278120677886,"ретранслятори зв’язку/антени зв’язку в районі АНТОНІВКА (","36T VS 75931 69749"],[46.56962784496047,32.388207325529955,"ретранслятори зв’язку/антени зв’язку в районі АНТОНІВКА (","36T VS 53116 57522"],[46.56162389012512,32.33750462345008,"ретранслятори зв’язку/антени зв’язку в районі АНТОНІВКА (","36T VS 49223 56664"],[46.725791766144695,32.79240618641484,"ретранслятори зв’язку/антени зв’язку в районі АНТОНІВКА (","36T VS 84137 74714"],[46.563063594005484,32.14122591337688,"ретранслятори зв’язку/антени зв’язку в районі АНТОНІВКА (","36T VS 34181 56969"],[46.576864652250265,32.14186940595504,"ретранслятори зв’язку/антени зв’язку в районі АНТОНІВКА (","36T VS 34247 58502"],[47.1286236793233,33.53770393282953,"ретранслятори зв’язку/антени зв’язку в районі АНТОНІВКА (","36T WT 40781 19598"],[47.13307668135517,33.53606097141411,"ретранслятори зв’язку/антени зв’язку в районі АНТОНІВКА (","36T WT 40653 20092"],[46.622236926828386,32.308904909772316,"ретранслятори зв’язку/антени зв’язку в районі АНТОНІВКА (","36T VS 47090 63418"],[46.62530451310756,32.60944622032869,"ретранслятори зв’язку/антени зв’язку в районі АНТОНІВКА (","36T VS 70101 63601"],[46.628309760045134,32.5837685366642,"ретранслятори зв’язку/антени зв’язку в районі АНТОНІВКА (","36T VS 68137 63945"],[46.618920573034515,32.30666144135026,"станція супутникового зв’язку в районі ТОМИНА БАЛКА (","36T VS 46915 63051"],[46.674619724080486,32.70523964698453,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 77455 69049"],[46.67919193050858,32.72349422151939,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 78853 69552"],[46.680134641399356,32.730105689708715,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 79359 69655"],[46.678007444910996,32.71390311515279,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 78119 69423"],[46.63165004800271,32.44244288371291,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 57321 64383"],[46.61083678183327,32.44291768730403,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 57341 62070"],[46.61706368433383,32.435435475819915,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 56773 62766"],[46.81145963946778,33.23298462596088,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T WS 17775 84239"],[46.58300730989666,32.468720065543565,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 59296 58964"],[46.58768832136988,32.4690006673137,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 59321 59484"],[46.588020369001015,32.46493778564876,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 59010 59523"],[47.37070029837962,33.96237167226482,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T WT 72657 46809"],[47.37979400361673,33.96920079146964,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T WT 73160 47826"],[47.3681716840352,33.942895442659186,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T WT 71190 46510"],[47.37778094269828,33.96889895269238,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T WT 73140 47602"],[46.7469016654539,33.018446309829336,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T WS 01409 77039"],[46.748503735459195,33.01703290285286,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T WS 01301 77217"],[46.746775102823534,33.021719202550806,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T WS 01659 77025"],[46.63654656808218,32.494953758040204,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 61344 64900"],[46.78884834373581,33.1696570500705,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T WS 12949 81714"],[46.79435355318243,33.14510570015852,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T WS 11074 82322"],[46.79405969489199,33.16285975805996,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T WS 12429 82292"],[46.78958742474156,33.16266283827011,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T WS 12415 81795"],[46.79282047887559,33.14763044075157,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T WS 11267 82152"],[46.70916834032997,32.84192235261754,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 87917 72858"],[46.71762180774826,32.85809651820526,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 89155 73795"],[46.71252433266425,32.848035614173845,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 88385 73230"],[46.71310180374014,32.849185350159544,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 88473 73294"],[46.715747197761424,32.855877111437664,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 88985 73587"],[46.713852290409164,32.85190468623879,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 88681 73377"],[47.313497771067965,33.95701922813671,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T WT 72331 40447"],[46.73025976983103,32.68415331006373,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 75867 75238"],[46.57902258521871,32.287058043259364,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 45374 58631"],[46.61029235411133,32.112860105881566,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 32066 62241"],[46.61720693773707,32.07907702288459,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 29488 63039"],[46.68350505418707,32.80827304610183,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 85338 70012"],[46.70749457986353,32.817777410963615,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 86071 72676"],[46.77966201056809,33.060520672731826,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T WS 04620 80681"],[46.62519794942884,32.60986498420857,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 70133 63589"],[46.62285657684659,32.57410536895272,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 67394 63343"],[46.60215148849904,32.55815545095912,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 66160 61049"],[46.602721610464556,32.58297221459181,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 68061 61102"],[46.613504596348314,32.57366936352411,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 67355 62304"],[46.60306806058581,32.56248295850642,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 66492 61149"],[46.65864906780411,32.660873778734434,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 74054 67288"],[46.62109718372098,32.58264828452627,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 68047 63144"],[46.60904131606111,32.57864051264806,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 67733 61806"],[46.61962267085938,32.57568499589411,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 67513 62983"],[46.636551113627775,32.63033488233309,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 71706 64843"],[47.357791141073236,33.83944736214349,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T WT 63392 45267"],[46.747407028059236,32.995797501215044,"ПТД особового складу СОУ в районі АНТОНІВКА (","36T VS 99679 77095"],[46.65907783394867,32.60126926745204,"ХЕРСОН (","36T VS 69494 67357"]];
+var markersList = [];
+function renderMarkers() {
+    markersList.forEach(function(mObj){map.removeLayer(mObj.marker);});
+    markersList=[];
+    let listContainer=document.getElementById('pointsListContainer');
+    listContainer.innerHTML='';
+    rawData.forEach(function(item,index){
+        var marker=L.marker([item[0],item[1]],{icon:custom3DPin}).addTo(map);
+        var popupContent='<div class="popup-content"><b>'+escapeHtml(item[2])+'</b><br>Координати: '+escapeHtml(item[3])+'<br><button class="popup-zoom-btn" onclick="selectPointOnly('+index+')">Вибрати</button></div>';
+        marker.bindPopup(popupContent);
+        markersList.push({index:index,marker:marker});
+        let div=document.createElement('div');
+        div.className='point-item';
+        div.innerHTML='<input type="checkbox" data-index="'+index+'"><span title="'+escapeHtml(item[2])+'">'+(index+1)+'. '+escapeHtml(item[2])+' ('+escapeHtml(item[3])+')</span>';
+        div.querySelector('span').onclick=function(){marker.openPopup();};
+        listContainer.appendChild(div);
+    });
+}
+function escapeHtml(value) {
+    return String(value).replace(/[&<>'"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c];});
+}
+function selectPointOnly(index) {
+    let checkbox=document.querySelector('.points-list input[type="checkbox"][data-index="'+index+'"]');
+    if(checkbox) checkbox.checked=true;
+    map.closePopup();
+}
+function togglePanel() {
+    let panel=document.getElementById('controlPanel');
+    let lockBtn=document.getElementById('lockBtn');
+    if(!isAuthenticated) {
+        let decoded=JSON.parse(atob(encodedConfig));
+        let inputPass=prompt('Введіть пароль адміністратора для керування точками:');
+        if(inputPass===null) return;
+        if(inputPass!==decoded.pass) {alert('Невірний пароль!');return;}
+        isAuthenticated=true;
+        lockBtn.innerHTML='🔓';
+    }
+    panel.classList.toggle('active');
+}
+function toggleSelectAll() {
+    let checkboxes=document.querySelectorAll('.points-list input[type="checkbox"]');
+    let allChecked=Array.from(checkboxes).every(function(cb){return cb.checked;});
+    checkboxes.forEach(function(cb){cb.checked=!allChecked;});
+}
+async function deleteSelectedPoints() {
+    let checkboxes=document.querySelectorAll('.points-list input[type="checkbox"]:checked');
+    if(checkboxes.length===0) {alert('Виберіть хоча б одну точку для видалення!');return;}
+    if(!confirm('Видалити вибрані точки ('+checkboxes.length+' шт.) назавжди для всіх користувачів?')) return;
+    let decoded=JSON.parse(atob(encodedConfig));
+    let indicesToRemove=Array.from(checkboxes).map(function(cb){return parseInt(cb.getAttribute('data-index'));}).sort(function(a,b){return b-a;});
+    indicesToRemove.forEach(function(index){rawData.splice(index,1);});
+    renderMarkers();
+    let apiUrl='https://api.github.com/repos/'+decoded.repo+'/contents/'+decoded.fileName;
+    let delBtn=document.querySelector('.delete-selected-btn');
+    try {
+        delBtn.innerText='⏳ Збереження на GitHub...';
+        delBtn.disabled=true;
+        let getRes=await fetch(apiUrl,{headers:{'Authorization':'Bearer '+decoded.token,'Accept':'application/vnd.github+json'}});
+        let fileData=await getRes.json();
+        if(!getRes.ok) throw new Error(fileData.message || 'Не вдалося отримати файл з GitHub');
+        let sha=fileData.sha;
+        let currentHtml=new TextDecoder().decode(Uint8Array.from(atob(fileData.content.replace(/\n/g,'')),function(c){return c.charCodeAt(0);}));
+        let oldRawDataMatch=currentHtml.match(/var rawData = ([\s\S]*?);\n/);
+        if(!oldRawDataMatch) throw new Error('Не знайдено rawData у HTML.');
+        let newRawDataStr='var rawData = '+JSON.stringify(rawData)+';\n';
+        let updatedHtml=currentHtml.replace(oldRawDataMatch[0],newRawDataStr);
+        let encodedContent=btoa(unescape(encodeURIComponent(updatedHtml)));
+        let putRes=await fetch(apiUrl,{method:'PUT',headers:{'Authorization':'Bearer '+decoded.token,'Accept':'application/vnd.github+json','Content-Type':'application/json'},body:JSON.stringify({message:'Delete markers and update map',content:encodedContent,sha:sha})});
+        let putJson=await putRes.json();
+        if(!putRes.ok) throw new Error(putJson.message || putRes.statusText);
+        for(let sec=60;sec>0;sec--){delBtn.innerText='⏳ Публікація ('+sec+'с)';await new Promise(function(r){setTimeout(r,1000);});}
+        location.reload();
+    } catch(err) {
+        alert('Помилка збереження: '+err.message);
+        delBtn.innerText='🗑️ Видалити вибрані';
+        delBtn.disabled=false;
+    }
+}
+renderMarkers();
+</script>
+</body>
+</html>
